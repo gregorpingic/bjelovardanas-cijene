@@ -1,0 +1,96 @@
+ZIP arhiva sadrži CSV datoteke s podacima o cijenama za taj dan.
+
+## Struktura arhive
+
+Struktura mapa unutar ZIP arhive, za svaki trgovački lanac:
+
+```
+<lanac>/
+<lanac>/stores.csv
+<lanac>/products.csv
+<lanac>/prices.csv
+```
+
+Objašnjenje:
+
+* `stores.csv` - popis poslovnica trgovačkog lanca
+* `products.csv` - popis jedinstvenih proizvoda koje prodaje trgovački lanac
+* `prices.csv` - popis cijena proizvoda po poslovnici (referencira ID proizvoda i poslovnice)
+
+Arhiva sadrži podatke za sljedeće trgovačke lance: Konzum, Spar, Studenac, Plodine, Lidl, Tommy,
+Kaufland, Eurospin, dm, KTC, Metro, Trgocentar, Žabac, Vrutak, Ribola, NTL, Roto, Boso,
+Brodokomerc, Lorenco, Trgovina Krk, Jadranka Trgovina, Gavranović, Branka, Djelo Vodice, Bure,
+Dukat, Diskont Stanić, Stridon, Pivac, Bipa, ZooCity, Pet Centar, iNovine, Tisak, INA, Petrol,
+Mueller.
+
+## Formati CSV datoteka
+
+Sve datoteke su u UTF-8 formatu, bez BOM-a, te koriste zarez (,) kao separator.
+Prva linija svake datoteke sadrži nazive stupaca.
+
+### Poslovnice: `stores.csv`
+
+Stupci:
+
+* store_id - šifra poslovnice (za pojedini trgovački lanac)
+* type - tip poslovnice (npr. supermarket, hipermarket)
+* address - adresa poslovnice
+* city - grad u kojem se nalazi poslovnica
+* zipcode - poštanski broj poslovnice
+
+### Proizvodi: `products.csv`
+
+Stupci:
+
+* product_id - šifra proizvoda (za pojedini trgovački lanac)
+* barcode - EAN kod proizvoda ako postoji, ili šifra u obliku <lanac>:<product_id>
+* name - naziv proizvoda
+* brand - marka proizvoda
+* category - kategorija proizvoda
+* unit - jedinica mjere
+* quantity - količina (broj komada, masa, volumen)
+
+Napomena: EAN kodovi nisu uvijek dostupni, pa se u tom slučaju koristi šifra u obliku
+`<lanac>:<product_id>`. Šifra proizvoda (`product_id`) je jedinstvena unutar trgovačkog
+lanca, ali ne i među različitim trgovinama.
+
+### Cijene: `prices.csv`
+
+Stupci:
+
+* store_id - šifra poslovnice (za pojedini trgovački lanac)
+* product_id - šifra proizvoda (za pojedini trgovački lanac)
+* price - cijena proizvoda
+* unit_price - cijena po jedinici mjere (ako je dostupno, inače prazno)
+* best_price_30 - najbolja cijena u zadnjih 30 dana (ako je dostupno, inače prazno)
+* anchor_price - sidrena cijena, od 17.11.2026. bazna cijena (ako je dostupno, inače prazno)
+* special_price - cijena s popustom (ako je dostupno, inače prazno)
+* available - dostupnost proizvoda u poslovnici: 1 (dostupan), 0 (nedostupan), ili prazno
+  ako trgovački lanac ne objavljuje taj podatak
+* special_sale_type - naziv posebnog oblika prodaje (npr. akcija, rasprodaja) kako ga
+  objavljuje trgovački lanac, ili prazno ako proizvod nije na posebnoj prodaji ili lanac
+  ne objavljuje taj podatak
+* anchor_price_date - datum na koji se odnosi sidrena cijena, u obliku GGGG-MM-DD, ili
+  prazno ako nema sidrene cijene ili datum nije poznat
+
+Napomena: retci s `available` = 0 su proizvodi koji su na cjeniku, ali nisu dostupni u
+poslovnici.
+
+Napomena: sidrena cijena od 17.11.2026. naziva se bazna cijena. Dan na koji se odnosi
+propisan je u NN 132/2026: za hranu, piće, kozmetiku, sredstva za čišćenje, toaletne
+potrepštine i proizvode za kućanstvo to je 2.5.2025., a za ostalu robu i usluge
+10.9.2026. Za proizvode stavljene u ponudu nakon tog dana to je dan kad su stavljeni u
+ponudu. Stupac `anchor_price_date` sadrži datum za pojedini proizvod ako ga trgovački
+lanac objavljuje, inače datum iz naziva stupca u cjeniku, ili je prazan ako datum nije
+poznat.
+
+Napomena: stupci `available`, `special_sale_type` i `anchor_price_date` dodani su
+naknadno, pa ih starije arhive nemaju.
+
+## Izvor i obrada podataka
+
+Podaci su prikupljeni putem web scrapinga s web stranica trgovačkih lanaca,
+temeljem propisa o objavi cjenika proizvoda i isticanju bazne cijene
+(NN 132/2026), odnosno za podatke do 16.11.2026. temeljem NN 75/2025.
+
+Obrada podataka: https://cijene.dev
