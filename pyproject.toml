@@ -1,0 +1,29 @@
+[project]
+name = "cijene"
+version = "0.1.0"
+description = "Service for product pricing data by Croatian grocery chains."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "asyncpg>=0.30.0",
+    "beautifulsoup4>=4.13.4",
+    "fastapi[standard]>=0.115.12",
+    "httpx>=0.28.1",
+    "lxml>=5.4.0",
+    "openpyxl>=3.1.5",
+    "pydantic>=2.11.4",
+    "python-dotenv>=1.1.0",
+    "uvicorn>=0.34.2",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.2.0",
+    "pyright>=1.1.400",
+    "pytest>=8.0.0",
+    "ruff>=0.11.10",
+    "ty>=0.0.83",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
