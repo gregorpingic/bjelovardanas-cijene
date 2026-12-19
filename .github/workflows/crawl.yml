@@ -78,6 +78,7 @@ jobs:
           gh release create "${{ steps.info.outputs.tag }}" "$RUNNER_TEMP/pack/cjenici.tar.gz" --title "Cjenici ${{ steps.info.outputs.day }} (${{ steps.info.outputs.chains }})" --notes "Preuzeti cjenici za regiju. Dan: ${{ steps.info.outputs.day }}. Lanci: ${{ steps.info.outputs.chains }}. Posao: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
       - name: Pokreni uvoz u bazu (privatni repozitorij)
+        continue-on-error: true  # dok je uvoz isključen (potrošena kvota privatnog repozitorija) ne šalje e-poruke o grešci
         env:
           GH_TOKEN: ${{ secrets.IMPORT_DISPATCH_TOKEN }}
           ACCEPT: ${{ inputs.accept }}
