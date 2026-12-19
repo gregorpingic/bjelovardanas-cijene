@@ -1,0 +1,12 @@
+{
+  "paused": false,
+  "current": {
+    "upstream": "5f035a1b2a1813ad06035a8d52f0822633c97a89",
+    "repo": "3f1b838376101419d36d72f63f4f087b1bbb1585",
+    "at": "2026-12-12",
+    "tests": "ok",
+    "changes": 0,
+    "note": "prvo preuzimanje u Bjelovar danas (uključuje popravak Spara: nazivi datoteka s OIB-om)"
+  },
+  "history": []
+}

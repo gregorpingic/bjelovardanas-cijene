@@ -46,6 +46,7 @@ class PlodineCrawler(BaseCrawler):
     ZIP_DATE_PATTERN = re.compile(r".*/cjenici/cjenici_(\d{2})_(\d{2})_(\d{4})_.*\.zip")
     # Publication timestamp (ddmmyyyyHHMMSS) at the end of a CSV filename
     FILE_TIMESTAMP_PATTERN = re.compile(r"_(\d{14})\.csv$")
+    CAFE_PREFIX = "KAFIC_"
     VERIFY_TLS_CERT = False  # Plodine uses a root CA unsupported by httpx on Debian 12
 
     PRICE_MAP = {
@@ -227,6 +228,11 @@ class PlodineCrawler(BaseCrawler):
                 continue
 
             logger.debug(f"Processing file: {filename}")
+
+            # Since December 2026 the ZIP also lists Plodine's own cafes (KAFIC_...).
+            # They are not grocery stores, so they are not a filename format change.
+            if filename.startswith(self.CAFE_PREFIX):
+                continue
 
             published = self.parse_file_timestamp(filename)
             if published is None:

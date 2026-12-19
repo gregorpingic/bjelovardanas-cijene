@@ -39,7 +39,10 @@ class BipaCrawler(BaseCrawler):
     # "ROBA" is the goods list; a services list ("USLUGE") would not match.
     FILE_PATTERN = re.compile(r"_(P-\d+)_ROBA_(\d+)_\d{8}_(\d{4})\.csv$")
 
-    ENGLISH_HEADER = "filiale;"
+    # English header: "filiale;…" until 2026-12-12; from 2026-12-13 "article_name;…" (no store column), where the
+    # anchor price is called base_price ("Bazna cijena"). Local fix in bjelovardanas until upstream has one.
+    ENGLISH_HEADERS = ("filiale;", "article_name;")
+    COLUMN_ALIASES = {"base_price": "anchor_price"}
 
     PRICE_MAP = {
         "price": ("retail_price", False),
@@ -142,10 +145,15 @@ class BipaCrawler(BaseCrawler):
         # parse_csv reports the missing columns.
         lines = text.splitlines()
         start = next(
-            (i for i, line in enumerate(lines) if line.startswith(self.ENGLISH_HEADER)),
+            (i for i, line in enumerate(lines) if line.startswith(self.ENGLISH_HEADERS)),
             0,
         )
-        return DictReader(lines[start:], delimiter=delimiter)
+        lines = lines[start:]
+        if lines:
+            lines[0] = delimiter.join(
+                self.COLUMN_ALIASES.get(f.strip(), f) for f in lines[0].split(delimiter)
+            )
+        return DictReader(lines, delimiter=delimiter)
 
     def keep_row(self, row: dict[str, str]) -> bool:
         # Testers, coupons, free items

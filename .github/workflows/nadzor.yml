@@ -1,0 +1,129 @@
+# Nadzor crawlera cijena (javni repozitorij samo za preuzimanje cjenika; uvoz u bazu je u privatnom repozitoriju).
+# Svako jutro preuzme novu verziju izvornog crawlera senko/cijene-api (git subtree, --squash). Nova verzija ide u main samo ako prođu
+# testovi crawlera; inače se otvara prijava (issue). Evidencija: scripts/prices/crawler-versions.json i CRAWLER_CHANGELOG.md.
+# Povratak na zadnju ispravnu verziju: Actions → „Cijene – nadzor” → Run workflow → povratak = da (automatska preuzimanja se pauziraju).
+name: Cijene – nadzor
+
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+    inputs:
+      povratak:
+        description: 'POVRATAK: vrati crawler na zadnju ispravnu prethodnu verziju i pauziraj automatska preuzimanja'
+        type: boolean
+        default: false
+      razlog:
+        description: 'razlog povratka (upisuje se u evidenciju)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: cijene-nadzor
+  cancel-in-progress: false
+
+jobs:
+  nadzor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: https://github.com/senko/cijene-api
+      PREFIX: scripts/prices/cijene-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Povratak na prethodnu ispravnu verziju crawlera
+        if: github.event_name == 'workflow_dispatch' && inputs.povratak
+        env:
+          RAZLOG: ${{ inputs.razlog }}
+        run: |
+          git config user.name "bjelovardanas-nadzor"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TARGET=$(node scripts/prices/crawler-version.mjs rollback-target)
+          echo "Vraćam $PREFIX na stanje iz commita $TARGET"
+          git rm -r -q "$PREFIX"
+          git checkout "$TARGET" -- "$PREFIX"
+          node scripts/prices/crawler-version.mjs rolled-back "$TARGET" "${RAZLOG:-ručni povratak}"
+          git add -A "$PREFIX" scripts/prices/crawler-versions.json scripts/prices/CRAWLER_CHANGELOG.md
+          git commit -q -m "cijene-api: povratak na prethodnu ispravnu verziju (${RAZLOG:-ručni povratak})"
+          git push origin HEAD:main
+          echo "Povratak objavljen; automatska preuzimanja su pauzirana."
+
+      - name: Preuzmi izvorni crawler (senko/cijene-api)
+        id: sync
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.povratak) }}
+        run: |
+          git config user.name "bjelovardanas-nadzor"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$(node scripts/prices/crawler-version.mjs paused)" = "1" ]; then
+            echo "Automatska preuzimanja crawlera su pauzirana (scripts/prices/crawler-versions.json)."
+            echo "result=paused" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          OLD_UP=$(node scripts/prices/crawler-version.mjs current)
+          BEFORE=$(git rev-parse HEAD)
+          DAY=$(TZ=Europe/Zagreb date +%F)
+          if ! git subtree pull --prefix="$PREFIX" "$UPSTREAM" main --squash -m "cijene-api: automatsko preuzimanje iz izvornog projekta ($DAY)" > "$RUNNER_TEMP/subtree.log" 2>&1; then
+            cat "$RUNNER_TEMP/subtree.log"
+            git merge --abort 2>/dev/null || git reset --hard "$BEFORE"
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/subtree.log"
+          if [ "$(git rev-parse HEAD)" = "$BEFORE" ]; then echo "result=same" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "result=new" >> "$GITHUB_OUTPUT"
+          # evidencija: novi izvorni commit i popis izmjena izvornog projekta od prethodne verzije
+          NEW_UP=$(git log --format=%B -5 | sed -n 's/^git-subtree-split: //p' | head -1)
+          git fetch -q "$UPSTREAM" main
+          git log --format='%h %ad %s' --date=short "${OLD_UP}..FETCH_HEAD" -- crawler > "$RUNNER_TEMP/changes.txt" 2>/dev/null || true
+          echo "new_up=$NEW_UP" >> "$GITHUB_OUTPUT"
+          echo "Nova verzija $NEW_UP; izmjene u crawleru:"
+          cat "$RUNNER_TEMP/changes.txt"
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.sync.outputs.result == 'new'
+        with:
+          working-directory: scripts/prices/cijene-api
+          enable-cache: true
+
+      - name: Testovi crawlera (nova verzija)
+        id: tests
+        if: steps.sync.outputs.result == 'new'
+        working-directory: scripts/prices/cijene-api
+        run: |
+          uv sync --frozen --python 3.13
+          OK=1
+          uv run --no-sync pytest -q tests/crawler > "$RUNNER_TEMP/pytest.log" 2>&1 || OK=0
+          # validacija bez preuzimanja cjenika: crawler i svi lanci iz scripts/prices/chains.json moraju se učitati
+          uv run --no-sync python -c "import json; import crawler.crawl as c; names=json.load(open('../chains.json')); missing=[n for n in names if n not in getattr(c,'CRAWLERS',{n:1 for n in names})]; print('lanci bez crawlera:', missing); raise SystemExit(1 if missing else 0)" >> "$RUNNER_TEMP/pytest.log" 2>&1 || OK=0
+          echo "ok=$OK" >> "$GITHUB_OUTPUT"
+          tail -40 "$RUNNER_TEMP/pytest.log"
+
+      - name: Objavi novu verziju crawlera (s evidencijom)
+        if: steps.sync.outputs.result == 'new' && steps.tests.outputs.ok == '1'
+        run: |
+          node scripts/prices/crawler-version.mjs record "${{ steps.sync.outputs.new_up }}" "$(git rev-parse HEAD)" ok "$RUNNER_TEMP/changes.txt"
+          git add scripts/prices/crawler-versions.json scripts/prices/CRAWLER_CHANGELOG.md
+          git commit -q -m "cijene-api: evidencija verzije ${{ steps.sync.outputs.new_up }}"
+          git push origin HEAD:main
+
+      - name: Prijava – izvorni crawler se ne može preuzeti
+        if: steps.sync.outputs.result == 'conflict' || (steps.sync.outputs.result == 'new' && steps.tests.outputs.ok != '1')
+        run: |
+          T="Cijene: nova verzija izvornog crawlera nije preuzeta"
+          if [ -z "$(gh issue list --state open --search "$T in:title" --json number --jq '.[].number')" ]; then
+            { echo "Nadzor nije mogao preuzeti novu verziju senko/cijene-api (${{ steps.sync.outputs.result }})."; echo; echo '```'; tail -60 "$RUNNER_TEMP/pytest.log" 2>/dev/null || tail -60 "$RUNNER_TEMP/subtree.log"; echo '```'; echo; echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > "$RUNNER_TEMP/body.md"
+            gh issue create --title "$T" --body-file "$RUNNER_TEMP/body.md"
+          fi

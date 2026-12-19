@@ -1,0 +1,94 @@
+# Preuzimanje cjenika trgovina u Bjelovarsko-bilogorskoj županiji (javni repozitorij samo za ovaj posao, besplatne minute).
+# crawler (scripts/prices/cijene-api, senko/cijene-api) → filtar regije → javno izdanje „cjenici-DAN-…” (cjenici.tar.gz)
+# → pokretanje uvoza u bazu u privatnom repozitoriju (workflow „Cijene” u gregorpingic/bjelovardanas).
+# Pokreće ga Worker projekta Bjelovar danas (server/pricesTrigger.ts) s popisom lanaca koji danas nedostaju; ručno: Run workflow.
+name: Preuzimanje cjenika
+
+on:
+  workflow_dispatch:
+    inputs:
+      chains:
+        description: 'Lanci (zarezom), npr. konzum,spar'
+        required: true
+        default: ''
+      accept:
+        description: 'Prihvati zadržani cjenik nakon pregleda (lanci zarezom; faza C). Upiši ih i u „Lanci”.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+env:
+  IMPORT_REPO: gregorpingic/bjelovardanas
+  IMPORT_WORKFLOW: cijene.yml
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REGION: bjelovar  # cijela Bjelovarsko-bilogorska županija
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Podaci posla
+        id: info
+        env:
+          INPUT_CHAINS: ${{ inputs.chains }}
+        run: |
+          DAY=$(TZ=Europe/Zagreb date +%F)
+          CH=$(printf %s "$INPUT_CHAINS" | tr -cd 'a-z_,')
+          [ -n "$CH" ] || { echo "Nema lanaca za preuzimanje."; exit 1; }
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
+          echo "chains=$CH" >> "$GITHUB_OUTPUT"
+          echo "tag=cjenici-$DAY-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          echo "Dan $DAY, preuzimam: $CH"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          working-directory: scripts/prices/cijene-api
+          enable-cache: true
+
+      - name: Crawl (samo trgovine u regiji)
+        working-directory: scripts/prices/cijene-api
+        env:
+          # Diskont Stanić: popis datoteka u javnoj mapi na Google Driveu (ključ samo za Drive API)
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          uv sync --frozen --no-dev --python 3.13
+          set -o pipefail
+          uv run --no-sync python ../regional_crawl.py -d "${{ steps.info.outputs.day }}" -c "${{ steps.info.outputs.chains }}" -z false -v info "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/crawl.log" || echo "crawl nije uspio za sve lance; objavljuje se ono što je preuzeto"
+
+      - name: Filtar regije
+        run: python3 -I scripts/prices/filter_region.py "$RUNNER_TEMP/out/${{ steps.info.outputs.day }}" || true
+
+      - name: Javno izdanje (cjenici.tar.gz)
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          cp "$RUNNER_TEMP/crawl.log" "$RUNNER_TEMP/out/crawl.log" 2>/dev/null || true
+          tar -czf "$RUNNER_TEMP/pack/cjenici.tar.gz" -C "$RUNNER_TEMP" out
+          ls -l "$RUNNER_TEMP/pack"
+          gh release create "${{ steps.info.outputs.tag }}" "$RUNNER_TEMP/pack/cjenici.tar.gz" --title "Cjenici ${{ steps.info.outputs.day }} (${{ steps.info.outputs.chains }})" --notes "Preuzeti cjenici za regiju. Dan: ${{ steps.info.outputs.day }}. Lanci: ${{ steps.info.outputs.chains }}. Posao: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Pokreni uvoz u bazu (privatni repozitorij)
+        env:
+          GH_TOKEN: ${{ secrets.IMPORT_DISPATCH_TOKEN }}
+          ACCEPT: ${{ inputs.accept }}
+        run: |
+          gh workflow run "$IMPORT_WORKFLOW" -R "$IMPORT_REPO" --ref main \
+            -f day="${{ steps.info.outputs.day }}" -f chains="${{ steps.info.outputs.chains }}" \
+            -f release="${{ steps.info.outputs.tag }}" -f accept="$ACCEPT" -f crawl_run="${{ github.run_id }}"
+
+      - name: Čišćenje starih izdanja (zadnjih 7 dana)
+        if: always()
+        run: |
+          gh release list --limit 200 --json tagName,createdAt --jq '.[] | select(.createdAt < (now - 7*86400 | todate)) | .tagName' | while read -r t; do
+            gh release delete "$t" --cleanup-tag -y || true
+          done
