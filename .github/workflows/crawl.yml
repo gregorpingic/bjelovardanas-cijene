@@ -73,6 +73,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           cp "$RUNNER_TEMP/crawl.log" "$RUNNER_TEMP/out/crawl.log" 2>/dev/null || true
+          cp -r scripts/prices/cijene-api/enrichment "$RUNNER_TEMP/out/enrichment"  # obogaćenje proizvoda i trgovina za uvoz
           tar -czf "$RUNNER_TEMP/pack/cjenici.tar.gz" -C "$RUNNER_TEMP" out
           ls -l "$RUNNER_TEMP/pack"
           gh release create "${{ steps.info.outputs.tag }}" "$RUNNER_TEMP/pack/cjenici.tar.gz" --title "Cjenici ${{ steps.info.outputs.day }} (${{ steps.info.outputs.chains }})" --notes "Preuzeti cjenici za regiju. Dan: ${{ steps.info.outputs.day }}. Lanci: ${{ steps.info.outputs.chains }}. Posao: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
