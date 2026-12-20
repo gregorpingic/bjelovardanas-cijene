@@ -75,7 +75,7 @@ class PlodineCrawler(BaseCrawler):
         "brand": ("Marka proizvoda", False),
         "quantity": ("Neto kolicina", False),
         "unit": ("Jedinica mjere", False),
-        "barcode": ("Barkod", False),
+        "barcode": (["EAN barkod", "Barkod"], False),  # from 18. 12. 2026. "Barkod" is empty, EAN is in "EAN barkod"
         "category": ("Kategorija proizvoda", False),
         "special_sale_type": ("Naziv posebnog oblika prodaje", False),
     }
