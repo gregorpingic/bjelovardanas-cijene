@@ -49,6 +49,8 @@ class PlodineCrawler(BaseCrawler):
     # Newer filename format (from 18. 12. 2026.): yyyymmdd_HHMM at the end
     FILE_TIMESTAMP_PATTERN_V2 = re.compile(r"_(\d{8})_(\d{4})\.csv$")
     CAFE_PREFIX = "KAFIC_"
+    # Newer filenames (from 18. 12. 2026.): <OIB>_<TYPE>_<address>_<zip>_<city>_<id>_ROBA_<n>_yyyymmdd_HHMM.csv
+    NEW_NAME_PREFIX = re.compile(r"^\d{11}_")
     VERIFY_TLS_CERT = False  # Plodine uses a root CA unsupported by httpx on Debian 12
 
     PRICE_MAP = {
@@ -111,6 +113,15 @@ class PlodineCrawler(BaseCrawler):
             raise ValueError(f"No price list found for {date}")
         return zip_urls_by_date[date]
 
+    @classmethod
+    def normalize_filename(cls, filename: str) -> str:
+        """Convert the newer filename format to the older one the parsers expect."""
+        if not cls.NEW_NAME_PREFIX.match(filename):
+            return filename
+        name = cls.NEW_NAME_PREFIX.sub("", filename, count=1)
+        name = name.replace("_ROBA_", "_", 1)
+        return re.sub(r"_(\d{8})_(\d{4})\.csv$", r"_\1\2.csv", name)
+
     def parse_store_from_filename(self, filename: str) -> Optional[Store]:
         """
         Extract store information from CSV filename using regex.
@@ -125,6 +136,7 @@ class PlodineCrawler(BaseCrawler):
         Returns:
             Store object with parsed store information, or None if parsing fails
         """
+        filename = self.normalize_filename(filename)
         logger.debug(f"Parsing store information from filename: {filename}")
 
         try:
@@ -241,7 +253,7 @@ class PlodineCrawler(BaseCrawler):
 
             # Since December 2026 the ZIP also lists Plodine's own cafes (KAFIC_...).
             # They are not grocery stores, so they are not a filename format change.
-            if filename.startswith(self.CAFE_PREFIX):
+            if self.normalize_filename(filename).startswith(self.CAFE_PREFIX):
                 continue
 
             published = self.parse_file_timestamp(filename)
