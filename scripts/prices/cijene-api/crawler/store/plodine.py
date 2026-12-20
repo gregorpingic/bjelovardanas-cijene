@@ -46,6 +46,8 @@ class PlodineCrawler(BaseCrawler):
     ZIP_DATE_PATTERN = re.compile(r".*/cjenici/cjenici_(\d{2})_(\d{2})_(\d{4})_.*\.zip")
     # Publication timestamp (ddmmyyyyHHMMSS) at the end of a CSV filename
     FILE_TIMESTAMP_PATTERN = re.compile(r"_(\d{14})\.csv$")
+    # Newer filename format (from 18. 12. 2026.): yyyymmdd_HHMM at the end
+    FILE_TIMESTAMP_PATTERN_V2 = re.compile(r"_(\d{8})_(\d{4})\.csv$")
     CAFE_PREFIX = "KAFIC_"
     VERIFY_TLS_CERT = False  # Plodine uses a root CA unsupported by httpx on Debian 12
 
@@ -172,6 +174,14 @@ class PlodineCrawler(BaseCrawler):
         Returns:
             Publication timestamp, or None if the filename doesn't carry one
         """
+        match_v2 = self.FILE_TIMESTAMP_PATTERN_V2.search(filename)
+        if match_v2:
+            try:
+                return datetime.datetime.strptime(
+                    match_v2.group(1) + match_v2.group(2), "%Y%m%d%H%M"
+                )
+            except ValueError:
+                return None
         match = self.FILE_TIMESTAMP_PATTERN.search(filename)
         if not match:
             return None
