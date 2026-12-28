@@ -91,6 +91,7 @@ jobs:
       - name: Čišćenje starih izdanja (zadnjih 7 dana)
         if: always()
         run: |
-          gh release list --limit 200 --json tagName,createdAt --jq '.[] | select(.createdAt < (now - 7*86400 | todate)) | .tagName' | while read -r t; do
+          # publishedAt, ne createdAt: createdAt je datum zadnjeg commita, pa bi se nakon 7 dana bez commita brisala i nova izdanja
+          gh release list --limit 200 --json tagName,publishedAt --jq '.[] | select(.publishedAt < (now - 7*86400 | todate)) | .tagName' | while read -r t; do
             gh release delete "$t" --cleanup-tag -y || true
           done
